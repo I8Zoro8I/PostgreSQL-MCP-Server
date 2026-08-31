@@ -1,0 +1,21 @@
+{
+  "name": "postgres-readonly-mcp",
+  "version": "1.0.5",
+  "private": true,
+  "type": "module",
+  "description": "提供只读访问和本机显式写操作审批的 PostgreSQL MCP Server。",
+  "scripts": {
+    "start": "node src/server.js",
+    "approve-write": "node src/approve-write.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.0.0",
+    "dotenv": "^17.4.2",
+    "pg": "^8.16.0",
+    "zod": "^4.0.0"
+  }
+}
