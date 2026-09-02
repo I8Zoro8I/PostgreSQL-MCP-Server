@@ -48,6 +48,12 @@ MCP_APPROVAL_DIR = "/Users/solot/.local/share/postgres-safe-mcp/approvals"
 
 保存配置后重启 Codex。
 
+## 配置 Cherry Studio
+
+在 Cherry Studio 的 MCP 服务配置中导入或新增该 Server，命令、参数和环境变量与上面的 Codex 配置保持一致。
+
+![Cherry Studio 导入 PostgreSQL MCP Server 示例](docs/image/img.png)
+
 ## 只读工具
 
 - `list_schemas`
