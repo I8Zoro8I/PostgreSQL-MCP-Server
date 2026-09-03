@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile as execFileCallback } from "node:child_process";
+import {execFile as execFileCallback} from "node:child_process";
 import path from "node:path";
-import { promisify } from "node:util";
+import {promisify} from "node:util";
 
 const execFile = promisify(execFileCallback);
 
@@ -66,4 +66,27 @@ test("DATABASE_URLS 支持多个命名数据库", async () => {
   );
 
   assert.deepEqual(JSON.parse(stdout), JSON.parse(databaseUrls));
+});
+
+test("写操作审批工具默认关闭且可显式开启", async () => {
+  const configPath = path.resolve("src/config.js");
+  const args = [
+    "--input-type=module",
+    "--eval",
+    `import { config } from ${JSON.stringify(configPath)}; console.log(config.writeApprovalEnabled);`
+  ];
+
+  const { stdout: defaultStdout } = await execFile(
+    process.execPath,
+    args,
+    { cwd: "/", env: { ...process.env, MCP_WRITE_APPROVAL_ENABLED: "" } }
+  );
+  assert.equal(defaultStdout.trim(), "false");
+
+  const { stdout: enabledStdout } = await execFile(
+    process.execPath,
+    args,
+    { cwd: "/", env: { ...process.env, MCP_WRITE_APPROVAL_ENABLED: "true" } }
+  );
+  assert.equal(enabledStdout.trim(), "true");
 });

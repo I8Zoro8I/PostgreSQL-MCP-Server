@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-import { fileURLToPath } from "node:url";
+import {fileURLToPath} from "node:url";
 import path from "node:path";
 
 const projectRoot = path.resolve(
@@ -20,6 +20,20 @@ function parsePositiveInt(name, fallback) {
     throw new Error(`${name} 必须是正整数。`);
   }
   return parsed;
+}
+
+function parseBoolean(name, fallback) {
+  const value = process.env[name];
+  if (value === undefined || value === "") {
+    return fallback;
+  }
+  if (value === "true") {
+    return true;
+  }
+  if (value === "false") {
+    return false;
+  }
+  throw new Error(`${name} 必须是 true 或 false。`);
 }
 
 function parseDatabaseUrls() {
@@ -60,5 +74,6 @@ export const config = {
   databaseUrls: parseDatabaseUrls(),
   statementTimeoutMs: parsePositiveInt("MCP_STATEMENT_TIMEOUT_MS", 10_000),
   maxResultRows: parsePositiveInt("MCP_MAX_RESULT_ROWS", 100),
+  writeApprovalEnabled: parseBoolean("MCP_WRITE_APPROVAL_ENABLED", false),
   approvalDir: path.resolve(projectRoot, process.env.MCP_APPROVAL_DIR ?? "data/approvals")
 };

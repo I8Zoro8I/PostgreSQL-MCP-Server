@@ -1,15 +1,15 @@
-import { McpServer } from "@modelcontextprotocol/server";
-import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import {McpServer} from "@modelcontextprotocol/server";
+import {serveStdio} from "@modelcontextprotocol/server/stdio";
 import pg from "pg";
 import * as z from "zod/v4";
-import { config } from "./config.js";
+import {config} from "./config.js";
 import {
-  consumeApprovedWriteRequest,
-  createWriteRequest,
-  formatApprovalInstruction,
-  markWriteResult
+    consumeApprovedWriteRequest,
+    createWriteRequest,
+    formatApprovalInstruction,
+    markWriteResult
 } from "./approval-store.js";
-import { assertCreateFunctionSql, assertReadOnlySql } from "./sql-policy.js";
+import {assertCreateFunctionSql, assertReadOnlySql} from "./sql-policy.js";
 
 const { Pool } = pg;
 const valueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -20,14 +20,18 @@ const pools = new Map();
 function createServer() {
   const server = new McpServer({
     name: "postgres-safe-mcp",
-    version: "1.0.5"
+    version: "1.0.6"
   }, {
     instructions: [
-      "这是一个 PostgreSQL 数据库操作工具集。优先使用专用的结构查询工具了解 Schema、表和列；只有需要自定义查询时才使用 query_readonly。",
-      "涉及查询数据、核对数据或分析 SQL 执行计划时调用只读工具。不要使用此服务执行 INSERT、UPDATE、DELETE、ALTER、DROP、TRUNCATE 等修改。",
-      "除 CREATE FUNCTION 外，修改数据库必须先调用 request_write_approval 创建本地审批请求；该调用不会执行 SQL。只有用户已在本机终端批准后，才能调用 execute_approved_write。",
+      "这是一个 PostgreSQL 数据库操作工具集，默认采用对话优先策略。用户仅咨询数据库设计、SQL 写法、故障分析、优化建议或要求生成 SQL 时，直接在对话中回答，不要调用任何数据库工具。",
+      "只有用户明确需要读取当前数据库中的实时 Schema、表结构、业务数据、统计结果或执行计划时，才调用只读工具。不要因为用户提到数据库、表名或 SQL 就自动查询。",
+      "读取实时信息时优先使用最窄的专用结构查询工具；只有专用工具无法满足时才使用 query_readonly。大表查询应添加精确 WHERE 条件和 LIMIT，避免无条件 SELECT *。",
+      "用户提出写操作需求时，先在对话中说明影响范围、风险和建议 SQL；除非用户明确要求提交本地审批并执行写入，否则不要调用 request_write_approval。该工具只创建审批文件，不会执行 SQL。",
+      config.writeApprovalEnabled
+        ? "除 CREATE FUNCTION 外，只有用户已明确请求写入、已创建审批请求且已在本机终端批准后，才能调用 execute_approved_write。不要使用此服务直接执行 INSERT、UPDATE、DELETE、ALTER、DROP、TRUNCATE 等修改。"
+        : "本实例默认不发布写操作审批工具。需要恢复审批流程时，将 MCP_WRITE_APPROVAL_ENABLED 设置为 true 后重启 MCP 客户端。",
       "create_function 仅适用于创建此前不存在的 PostgreSQL 函数。不要用它替换、修改或删除已有函数；CREATE OR REPLACE FUNCTION 会被拒绝。",
-      "查询结果会受超时和最大返回行数限制。大表查询应添加精确 WHERE 条件和 LIMIT，避免无条件 SELECT *。",
+      "查询结果会受超时和最大返回行数限制。",
       "配置多个数据库时，所有数据库工具均可指定 database 选择目标连接。一次调用只会连接一个数据库；跨库数据请分别查询后在客户端关联。"
     ].join("\n")
   });
@@ -117,7 +121,7 @@ function createServer() {
     "query_readonly",
     {
       title: "执行只读 SQL 查询",
-      description: "当需要读取业务数据、执行聚合统计、检查会话配置，且专用结构工具无法满足时调用。仅接受单条 SELECT、VALUES、SHOW 或非 ANALYZE 的 EXPLAIN；拒绝任何写入、DDL、行锁、SELECT INTO、EXPLAIN ANALYZE 和多语句。优先使用参数化 SQL；大表必须添加 WHERE 和 LIMIT。",
+      description: "仅当用户明确要求读取当前数据库中的业务数据、聚合统计或会话配置，且专用结构工具无法满足时调用。不要用于解释 SQL、生成 SQL 或一般技术咨询。仅接受单条 SELECT、VALUES、SHOW 或非 ANALYZE 的 EXPLAIN；拒绝任何写入、DDL、行锁、SELECT INTO、EXPLAIN ANALYZE 和多语句。优先使用参数化 SQL；大表必须添加 WHERE 和 LIMIT。",
       annotations: { readOnlyHint: true, destructiveHint: false },
       inputSchema: z.object({
         sql: z.string().min(1).max(50_000)
@@ -163,11 +167,12 @@ function createServer() {
     }
   );
 
-  server.registerTool(
+  if (config.writeApprovalEnabled) {
+    server.registerTool(
     "request_write_approval",
     {
       title: "创建写操作审批请求",
-      description: "当确实需要执行 INSERT、UPDATE、DELETE、非函数 DDL 或其他数据库修改，且用户尚未在本机批准时调用。该工具只把完整 SQL 和原因写入本地待审批文件，绝不连接数据库或执行 SQL；不要用它执行 SELECT，也不要把它当作已完成写入。",
+      description: "仅当用户明确要求提交本地审批并执行 INSERT、UPDATE、DELETE、非函数 DDL 或其他数据库修改时调用。用户只是咨询、要求生成 SQL 或尚未确认执行时，先在对话中给出影响说明和 SQL 建议，不要自动创建审批请求。该工具只把完整 SQL 和原因写入本地待审批文件，绝不连接数据库或执行 SQL；不要用它执行 SELECT，也不要把它当作已完成写入。",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       inputSchema: z.object({
         sql: z.string().min(1).max(50_000)
@@ -185,7 +190,7 @@ function createServer() {
         return toolError(error);
       }
     }
-  );
+    );
 
   server.registerTool(
     "create_function",
@@ -217,7 +222,7 @@ function createServer() {
     createFunctionTool
   );
 
-  server.registerTool(
+    server.registerTool(
     "execute_approved_write",
     {
       title: "执行已批准的一次性写操作",
@@ -264,7 +269,8 @@ function createServer() {
         return toolError(error);
       }
     }
-  );
+    );
+  }
 
   return server;
 }

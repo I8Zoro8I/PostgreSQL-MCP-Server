@@ -66,6 +66,22 @@ MCP_APPROVAL_DIR = "/Users/solot/.local/share/postgres-safe-mcp/approvals"
 
 所有数据库工具均支持可选的 `database` 参数，未提供时使用 `default`。多库数据需要分别查询后由客户端关联；若确实需要 SQL 层跨库 JOIN，应在 PostgreSQL 侧使用 FDW 并严格授予只读权限。
 
+## AI 调用策略
+
+Server 向 MCP 客户端发布“对话优先”指引：
+
+- 数据库设计、SQL 编写、故障分析、优化建议和 SQL 草案默认由 AI 直接在对话中输出，不会自动访问数据库，也不会生成审批文件。
+- 仅当你明确要求查询当前库中的实时数据、表结构、统计结果或执行计划时，AI 才应调用只读工具。
+- 提出写操作需求时，AI 应先说明影响范围、风险和建议 SQL；只有你明确要求提交本地审批并执行时，才会创建审批文件。
+
+`MCP_WRITE_APPROVAL_ENABLED` 默认是 `false`，因此 `request_write_approval` 和 `execute_approved_write` 不会发布给 AI，日常咨询、方案讨论和 SQL 编写不会出现审批流程。需要恢复审批能力时，在 MCP Server 环境变量中设置：
+
+```dotenv
+MCP_WRITE_APPROVAL_ENABLED=true
+```
+
+然后重启 MCP 客户端。审批实现、审批文件和一次性执行保护均会保留。
+
 ## 直接创建函数
 
 使用 `create_function` 传入单条 `CREATE FUNCTION [schema.]<函数名>(...)` SQL，可直接执行，无需生成审批文件。
