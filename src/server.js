@@ -10,6 +10,7 @@ import {
     markWriteResult
 } from "./approval-store.js";
 import {assertCreateFunctionSql, assertReadOnlySql} from "./sql-policy.js";
+import {buildReadPermissionSql} from "./read-permission.js";
 
 const { Pool } = pg;
 const valueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -20,12 +21,13 @@ const pools = new Map();
 function createServer() {
   const server = new McpServer({
     name: "postgres-safe-mcp",
-    version: "1.0.6"
+    version: "1.0.7"
   }, {
     instructions: [
       "这是一个 PostgreSQL 数据库操作工具集，默认采用对话优先策略。用户仅咨询数据库设计、SQL 写法、故障分析、优化建议或要求生成 SQL 时，直接在对话中回答，不要调用任何数据库工具。",
       "只有用户明确需要读取当前数据库中的实时 Schema、表结构、业务数据、统计结果或执行计划时，才调用只读工具。不要因为用户提到数据库、表名或 SQL 就自动查询。",
       "读取实时信息时优先使用最窄的专用结构查询工具；只有专用工具无法满足时才使用 query_readonly。大表查询应添加精确 WHERE 条件和 LIMIT，避免无条件 SELECT *。",
+      "只读查询遇到 PostgreSQL 42501 权限不足时，结果会附带仅授予查询权限的 GRANT 建议 SQL。该 SQL 仅供 DBA 审核，不会由此服务自动执行。",
       "用户提出写操作需求时，先在对话中说明影响范围、风险和建议 SQL；除非用户明确要求提交本地审批并执行写入，否则不要调用 request_write_approval。该工具只创建审批文件，不会执行 SQL。",
       config.writeApprovalEnabled
         ? "除 CREATE FUNCTION 外，只有用户已明确请求写入、已创建审批请求且已在本机终端批准后，才能调用 execute_approved_write。不要使用此服务直接执行 INSERT、UPDATE、DELETE、ALTER、DROP、TRUNCATE 等修改。"
@@ -169,28 +171,29 @@ function createServer() {
 
   if (config.writeApprovalEnabled) {
     server.registerTool(
-    "request_write_approval",
-    {
-      title: "创建写操作审批请求",
-      description: "仅当用户明确要求提交本地审批并执行 INSERT、UPDATE、DELETE、非函数 DDL 或其他数据库修改时调用。用户只是咨询、要求生成 SQL 或尚未确认执行时，先在对话中给出影响说明和 SQL 建议，不要自动创建审批请求。该工具只把完整 SQL 和原因写入本地待审批文件，绝不连接数据库或执行 SQL；不要用它执行 SELECT，也不要把它当作已完成写入。",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-      inputSchema: z.object({
-        sql: z.string().min(1).max(50_000)
-          .describe("一条会修改数据库的完整 SQL。CREATE FUNCTION 请改用 create_function。"),
-        reason: z.string().min(3).max(500)
-          .describe("说明为什么必须执行该修改、影响对象和预期结果，供本机人工审批。"),
-        database: databaseSchema
-      })
-    },
-    async ({ sql, reason, database }) => {
-      try {
-        const request = await createWriteRequest(sql, reason, database);
-        return textResult(formatApprovalInstruction(request));
-      } catch (error) {
-        return toolError(error);
+      "request_write_approval",
+      {
+        title: "创建写操作审批请求",
+        description: "仅当用户明确要求提交本地审批并执行 INSERT、UPDATE、DELETE、非函数 DDL 或其他数据库修改时调用。用户只是咨询、要求生成 SQL 或尚未确认执行时，先在对话中给出影响说明和 SQL 建议，不要自动创建审批请求。该工具只把完整 SQL 和原因写入本地待审批文件，绝不连接数据库或执行 SQL；不要用它执行 SELECT，也不要把它当作已完成写入。",
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+        inputSchema: z.object({
+          sql: z.string().min(1).max(50_000)
+            .describe("一条会修改数据库的完整 SQL。CREATE FUNCTION 请改用 create_function。"),
+          reason: z.string().min(3).max(500)
+            .describe("说明为什么必须执行该修改、影响对象和预期结果，供本机人工审批。"),
+          database: databaseSchema
+        })
+      },
+      async ({ sql, reason, database }) => {
+        try {
+          const request = await createWriteRequest(sql, reason, database);
+          return textResult(formatApprovalInstruction(request));
+        } catch (error) {
+          return toolError(error);
+        }
       }
-    }
     );
+  }
 
   server.registerTool(
     "create_function",
@@ -222,6 +225,7 @@ function createServer() {
     createFunctionTool
   );
 
+  if (config.writeApprovalEnabled) {
     server.registerTool(
     "execute_approved_write",
     {
@@ -300,7 +304,7 @@ async function queryTool(sql, params = [], database = "default") {
       rows
     }, null, 2));
   } catch (error) {
-    return toolError(error);
+    return toolError(error, { readOnly: true, database, sql });
   }
 }
 
@@ -366,7 +370,24 @@ function textResult(text) {
   return { content: [{ type: "text", text }] };
 }
 
-function toolError(error) {
+function toolError(error, context) {
+  const permissionSql = context?.readOnly
+    ? buildReadPermissionSql(error, config.databaseUrls[context.database], context.sql)
+    : null;
+  if (permissionSql) {
+    return {
+      content: [{
+        type: "text",
+        text: [
+          `错误：${error.message}`,
+          "",
+          "检测到当前查询账号缺少只读权限。以下 SQL 仅用于授权查询权限，请交由 DBA 审核后执行；MCP 不会自动执行：",
+          permissionSql
+        ].join("\n")
+      }],
+      isError: true
+    };
+  }
   return {
     content: [{ type: "text", text: `错误：${error.message}` }],
     isError: true

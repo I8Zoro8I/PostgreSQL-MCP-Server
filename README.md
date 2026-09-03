@@ -82,6 +82,14 @@ MCP_WRITE_APPROVAL_ENABLED=true
 
 然后重启 MCP 客户端。审批实现、审批文件和一次性执行保护均会保留。
 
+## 查询权限不足提示
+
+只读工具返回 PostgreSQL `42501` 权限不足错误时，Server 会根据数据库返回的 Schema、表、列信息和当前连接账号，自动在错误结果中输出最小化的 `GRANT CONNECT`、`GRANT USAGE`、`GRANT SELECT` 建议 SQL。
+
+- 仅生成 SQL 文本，不会调用授权语句，也不会创建审批文件。
+- 仅在 `list_schemas`、`list_tables`、`describe_table`、`query_readonly`、`explain_query` 等只读调用失败时触发。
+- 无法精确判断对象时只输出需 DBA 补全的模板，不会自动扩大为整个 Schema 或数据库的表读取权限。
+
 ## 直接创建函数
 
 使用 `create_function` 传入单条 `CREATE FUNCTION [schema.]<函数名>(...)` SQL，可直接执行，无需生成审批文件。
