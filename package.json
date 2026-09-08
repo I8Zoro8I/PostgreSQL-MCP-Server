@@ -1,6 +1,6 @@
 {
   "name": "postgres-readonly-mcp",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "type": "module",
   "description": "提供只读访问和本机显式写操作审批的 PostgreSQL MCP Server。",

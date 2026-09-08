@@ -1,14 +1,14 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { config } from "./config.js";
-import { assertMutationSql } from "./sql-policy.js";
+import {config} from "./config.js";
+import {assertMutationSql} from "./sql-policy.js";
 
 const PENDING_DIR = "pending";
 const APPROVED_DIR = "approved";
 const CONSUMED_DIR = "consumed";
 
-export async function createWriteRequest(sql, reason, database = "default") {
+export async function createWriteRequest(sql, reason, database) {
   const normalizedSql = assertMutationSql(sql);
   await ensureApprovalDirs();
 

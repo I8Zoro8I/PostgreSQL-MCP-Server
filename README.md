@@ -38,7 +38,7 @@ command = "node"
 args = ["/Users/solot/Documents/workplace/python/mcp/src/server.js"]
 
 [mcp_servers.postgres_safe.env]
-# 单库旧配置仍然支持，并自动作为名为 default 的数据库：
+# 单库旧配置仍然支持，并映射为名为 default 的数据库：
 DATABASE_URL = "postgresql://ai_reader:replace_me@127.0.0.1:5432/taxon"
 # 多库时可使用 JSON 对象，键名就是工具参数 database 的值：
 # DATABASE_URLS = '{"orders":"postgresql://ai_reader:replace_me@127.0.0.1:5432/orders","users":"postgresql://ai_reader:replace_me@127.0.0.1:5432/users"}'
@@ -61,12 +61,15 @@ MCP_APPROVAL_DIR = "/Users/solot/.local/share/postgres-safe-mcp/approvals"
 - `list_schemas`
 - `list_tables`
 - `describe_table`
+- `describe_function`
 - `query_readonly`
 - `explain_query`
 
 自由 SQL 查询中建议主动加入 `LIMIT`，Server 也会对返回结果行数进行限制。
 
-所有数据库工具均支持可选的 `database` 参数，未提供时使用 `default`。多库数据需要分别查询后由客户端关联；若确实需要 SQL 层跨库 JOIN，应在 PostgreSQL 侧使用 FDW 并严格授予只读权限。
+所有数据库工具都必须提供 `database` 参数；缺失时 Server 会停止操作并要求先明确目标数据库，即使单库配置也要显式传入 `default`。多库数据需要分别查询后由客户端关联；若确实需要 SQL 层跨库 JOIN，应在 PostgreSQL 侧使用 FDW 并严格授予只读权限。
+
+涉及跨库参考和创建函数时，AI 会根据自然语言区分“参考库”和“目标库”。例如“V3 在 `catches`，参考函数在 `tide`，先给我修改后的代码”会先从 `tide` 读取函数定义，再仅输出 SQL；只有明确要求“创建到 `catches`”时，才会向 `catches` 执行 `create_function`。
 
 ## AI 调用策略
 
@@ -74,6 +77,7 @@ Server 向 MCP 客户端发布“对话优先”指引：
 
 - 数据库设计、SQL 编写、故障分析、优化建议和 SQL 草案默认由 AI 直接在对话中输出，不会自动访问数据库，也不会生成审批文件。
 - 仅当你明确要求查询当前库中的实时数据、表结构、统计结果或执行计划时，AI 才应调用只读工具。
+- 提到“参考某库函数，在另一库创建/修改”时，AI 应先通过 `describe_function` 读取参考定义；仅要求代码时不能执行创建。
 - 提出写操作需求时，AI 应先说明影响范围、风险和建议 SQL；只有你明确要求提交本地审批并执行时，才会创建审批文件。
 
 `MCP_WRITE_APPROVAL_ENABLED` 默认是 `false`，因此 `request_write_approval` 和 `execute_approved_write` 不会发布给 AI，日常咨询、方案讨论和 SQL 编写不会出现审批流程。需要恢复审批能力时，在 MCP Server 环境变量中设置：

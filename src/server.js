@@ -14,17 +14,19 @@ import {assertCreateFunctionSql, assertReadOnlySql} from "./sql-policy.js";
 import {buildReadPermissionSql} from "./read-permission.js";
 import {closeCursor, readCursorRows} from "./read-cursor.js";
 import {formatQueryResult} from "./result-limit.js";
+import {requireDatabase} from "./database-selection.js";
+import {getFunctionDefinitionQuery} from "./function-definition.js";
 
 const { Pool } = pg;
 const valueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-const databaseSchema = z.string().min(1).max(63).default("default")
-  .describe("目标数据库名称，对应 DATABASE_URLS 中的键；未提供时使用 default。");
+const databaseSchema = z.string().min(1).max(63).optional()
+  .describe("必填。目标数据库名称，对应 DATABASE_URLS 中的键；即使单库配置也须明确传入 default。");
 const pools = new Map();
 
 function createServer() {
   const server = new McpServer({
     name: "postgres-safe-mcp",
-    version: "1.0.7"
+    version: "1.0.8"
   }, {
     instructions: [
       "这是一个 PostgreSQL 数据库操作工具集，默认采用对话优先策略。用户仅咨询数据库设计、SQL 写法、故障分析、优化建议或要求生成 SQL 时，直接在对话中回答，不要调用任何数据库工具。",
@@ -37,7 +39,8 @@ function createServer() {
         : "本实例默认不发布写操作审批工具。需要恢复审批流程时，将 MCP_WRITE_APPROVAL_ENABLED 设置为 true 后重启 MCP 客户端。",
       "create_function 仅适用于创建此前不存在的 PostgreSQL 函数。不要用它替换、修改或删除已有函数；CREATE OR REPLACE FUNCTION 会被拒绝。",
       "查询结果会受超时、最大返回行数和最大响应字节数限制。",
-      "配置多个数据库时，所有数据库工具均可指定 database 选择目标连接。一次调用只会连接一个数据库；跨库数据请分别查询后在客户端关联。"
+      "所有数据库工具必须明确传入 database 选择目标连接；缺少该参数时不会查询、写入或创建审批文件。一次调用只会连接一个数据库；跨库数据请分别查询后在客户端关联。",
+      "当用户自然语言同时给出参考数据库和目标数据库时，自行识别两者角色。例如“V3 在 catches，参考函数在 tide”：先用 describe_function 在 tide 读取参考定义，分析并生成新 SQL；用户只要求代码时，不要对 catches 执行写操作；只有用户明确要求创建或执行时，才用 create_function 且 database 必须为 catches。参考库不能被当作写入目标库。"
     ].join("\n")
   });
 
@@ -146,6 +149,26 @@ function createServer() {
   );
 
   server.registerTool(
+    "describe_function",
+    {
+      title: "读取 PostgreSQL 函数定义",
+      description: "当用户要求参考、复制、改造或排查某个已有 PostgreSQL 函数时调用。若自然语言同时指出参考库和目标库，先在参考库调用本工具读取完整定义，再由模型修改 SQL；本工具只读，绝不在目标库创建函数。函数重载时会返回同名函数的全部签名和定义。",
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+      inputSchema: z.object({
+        schema: z.string().min(1).max(63).default("public")
+          .describe("函数所在 Schema；未提供时使用 public。"),
+        function: z.string().min(1).max(63)
+          .describe("需要读取定义的函数名称，不含 Schema。"),
+        database: databaseSchema
+      })
+    },
+    async ({ schema, function: functionName, database }) => {
+      const query = getFunctionDefinitionQuery(schema, functionName);
+      return queryTool(query.sql, query.params, database);
+    }
+  );
+
+  server.registerTool(
     "explain_query",
     {
       title: "分析只读查询计划",
@@ -189,7 +212,7 @@ function createServer() {
       },
       async ({ sql, reason, database }) => {
         try {
-          const request = await createWriteRequest(sql, reason, database);
+          const request = await createWriteRequest(sql, reason, requireDatabase(database));
           return textResult(formatApprovalInstruction(request));
         } catch (error) {
           return toolError(error);
@@ -202,7 +225,7 @@ function createServer() {
     "create_function",
     {
       title: "创建新的 PostgreSQL 函数",
-      description: "仅当需要在任意 Schema 中新建此前不存在的 PostgreSQL 函数时调用。此工具会立即执行 CREATE FUNCTION，无需本地审批；只允许单条非替换式 CREATE FUNCTION，拒绝 CREATE OR REPLACE，且同名函数存在时会报错并保持原函数不变。修改、替换或删除现有函数应走 request_write_approval。",
+      description: "仅当用户明确要求在指定目标数据库中创建新函数时调用。若用户说“参考 tide 中函数，在 catches 创建 V3”，先用 describe_function 从 tide 读取定义，再只把修改后的 SQL 写入 catches；用户只要求输出代码时不要调用本工具。此工具会立即执行 CREATE FUNCTION，无需本地审批；只允许单条非替换式 CREATE FUNCTION，拒绝 CREATE OR REPLACE，且同名函数存在时会报错并保持原函数不变。修改、替换或删除现有函数应走 request_write_approval。",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       inputSchema: z.object({
         sql: z.string().min(1).max(50_000)
@@ -245,12 +268,12 @@ function createServer() {
       let request;
       const startedAt = Date.now();
       try {
+        const targetDatabase = requireDatabase(database);
         request = await consumeApprovedWriteRequest(requestId);
-        const requestDatabase = request.database ?? "default";
-        if (requestDatabase !== database) {
-          throw new Error(`审批请求属于数据库 ${requestDatabase}，不能使用 ${database} 执行。`);
+        if (request.database !== targetDatabase) {
+          throw new Error(`审批请求属于数据库 ${request.database}，不能使用 ${targetDatabase} 执行。`);
         }
-        const result = await executeWrite(request.sql, database);
+        const result = await executeWrite(request.sql, targetDatabase);
         await markWriteResult(requestId, {
           status: "succeeded",
           completedAt: new Date().toISOString(),
@@ -284,7 +307,7 @@ function createServer() {
 
 async function createFunctionTool({ sql, database }) {
   try {
-    const result = await executeWrite(assertCreateFunctionSql(sql), database);
+    const result = await executeWrite(assertCreateFunctionSql(sql), requireDatabase(database));
     return textResult(JSON.stringify({
       status: "succeeded",
       command: result.command,
@@ -295,9 +318,10 @@ async function createFunctionTool({ sql, database }) {
   }
 }
 
-async function queryTool(sql, params = [], database = "default") {
+async function queryTool(sql, params = [], database) {
   try {
-    const result = await executeReadOnly(sql, params, database);
+    const targetDatabase = requireDatabase(database);
+    const result = await executeReadOnly(sql, params, targetDatabase);
     return textResult(formatQueryResult({
       command: result.command,
       rows: result.rows,
