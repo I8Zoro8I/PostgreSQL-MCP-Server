@@ -16,6 +16,7 @@
     "@modelcontextprotocol/server": "^2.0.0",
     "dotenv": "^17.4.2",
     "pg": "^8.16.0",
+    "pg-cursor": "^2.22.0",
     "zod": "^4.0.0"
   }
 }

@@ -1,6 +1,7 @@
 import {McpServer} from "@modelcontextprotocol/server";
 import {serveStdio} from "@modelcontextprotocol/server/stdio";
 import pg from "pg";
+import Cursor from "pg-cursor";
 import * as z from "zod/v4";
 import {config} from "./config.js";
 import {
@@ -11,6 +12,8 @@ import {
 } from "./approval-store.js";
 import {assertCreateFunctionSql, assertReadOnlySql} from "./sql-policy.js";
 import {buildReadPermissionSql} from "./read-permission.js";
+import {closeCursor, readCursorRows} from "./read-cursor.js";
+import {formatQueryResult} from "./result-limit.js";
 
 const { Pool } = pg;
 const valueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -33,7 +36,7 @@ function createServer() {
         ? "除 CREATE FUNCTION 外，只有用户已明确请求写入、已创建审批请求且已在本机终端批准后，才能调用 execute_approved_write。不要使用此服务直接执行 INSERT、UPDATE、DELETE、ALTER、DROP、TRUNCATE 等修改。"
         : "本实例默认不发布写操作审批工具。需要恢复审批流程时，将 MCP_WRITE_APPROVAL_ENABLED 设置为 true 后重启 MCP 客户端。",
       "create_function 仅适用于创建此前不存在的 PostgreSQL 函数。不要用它替换、修改或删除已有函数；CREATE OR REPLACE FUNCTION 会被拒绝。",
-      "查询结果会受超时和最大返回行数限制。",
+      "查询结果会受超时、最大返回行数和最大响应字节数限制。",
       "配置多个数据库时，所有数据库工具均可指定 database 选择目标连接。一次调用只会连接一个数据库；跨库数据请分别查询后在客户端关联。"
     ].join("\n")
   });
@@ -295,14 +298,12 @@ async function createFunctionTool({ sql, database }) {
 async function queryTool(sql, params = [], database = "default") {
   try {
     const result = await executeReadOnly(sql, params, database);
-    const rows = result.rows.slice(0, config.maxResultRows);
-    return textResult(JSON.stringify({
+    return textResult(formatQueryResult({
       command: result.command,
-      rowCount: result.rowCount ?? rows.length,
-      returnedRows: rows.length,
-      truncated: result.rows.length > rows.length,
-      rows
-    }, null, 2));
+      rows: result.rows,
+      truncated: result.truncated,
+      maxBytes: config.maxResultBytes
+    }));
   } catch (error) {
     return toolError(error, { readOnly: true, database, sql });
   }
@@ -310,15 +311,25 @@ async function queryTool(sql, params = [], database = "default") {
 
 async function executeReadOnly(sql, params, database) {
   const client = await getPool(database).connect();
+  let cursor;
   try {
     await client.query("BEGIN READ ONLY");
     await client.query("SELECT set_config('statement_timeout', $1, true)", [
       String(config.statementTimeoutMs)
     ]);
-    const result = await client.query({ text: sql, values: params });
+    cursor = client.query(new Cursor(sql, params));
+    const result = await readCursorRows(cursor, config.maxResultRows);
+    await closeCursor(cursor);
+    cursor = null;
     await client.query("COMMIT");
-    return result;
+    return {
+      command: sql.match(/^\s*([A-Za-z]+)/)?.[1]?.toUpperCase() ?? null,
+      ...result
+    };
   } catch (error) {
+    if (cursor) {
+      await closeCursor(cursor).catch(() => {});
+    }
     await client.query("ROLLBACK").catch(() => {});
     throw error;
   } finally {

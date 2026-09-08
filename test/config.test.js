@@ -90,3 +90,31 @@ test("写操作审批工具默认关闭且可显式开启", async () => {
   );
   assert.equal(enabledStdout.trim(), "true");
 });
+
+test("响应字节上限支持默认值和显式配置", async () => {
+  const configPath = path.resolve("src/config.js");
+  const args = [
+    "--input-type=module",
+    "--eval",
+    `import { config } from ${JSON.stringify(configPath)}; console.log(config.maxResultBytes);`
+  ];
+  const baseEnv = {
+    ...process.env,
+    DATABASE_URL: "postgresql://reader@example.com:5432/legacy",
+    DATABASE_URLS: ""
+  };
+
+  const { stdout: defaultStdout } = await execFile(
+    process.execPath,
+    args,
+    { cwd: "/", env: { ...baseEnv, MCP_MAX_RESULT_BYTES: "" } }
+  );
+  assert.equal(defaultStdout.trim(), "1048576");
+
+  const { stdout: configuredStdout } = await execFile(
+    process.execPath,
+    args,
+    { cwd: "/", env: { ...baseEnv, MCP_MAX_RESULT_BYTES: "2048" } }
+  );
+  assert.equal(configuredStdout.trim(), "2048");
+});

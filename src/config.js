@@ -74,6 +74,7 @@ export const config = {
   databaseUrls: parseDatabaseUrls(),
   statementTimeoutMs: parsePositiveInt("MCP_STATEMENT_TIMEOUT_MS", 10_000),
   maxResultRows: parsePositiveInt("MCP_MAX_RESULT_ROWS", 100),
+  maxResultBytes: parsePositiveInt("MCP_MAX_RESULT_BYTES", 1_048_576),
   writeApprovalEnabled: parseBoolean("MCP_WRITE_APPROVAL_ENABLED", false),
   approvalDir: path.resolve(projectRoot, process.env.MCP_APPROVAL_DIR ?? "data/approvals")
 };

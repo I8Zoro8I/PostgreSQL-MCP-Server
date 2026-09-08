@@ -6,7 +6,8 @@
 
 - `query_readonly` 仅接受一条 `SELECT`、`VALUES`、`SHOW` 或 `EXPLAIN` 语句，并始终在 `BEGIN READ ONLY` 事务中执行。
 - 表结构相关工具同样运行在只读事务中。
-- 所有工具都设置了语句超时，并且最多返回 `MCP_MAX_RESULT_ROWS` 行。
+- 所有只读工具都设置了语句超时；查询通过 PostgreSQL 游标至多读取 `MCP_MAX_RESULT_ROWS + 1` 行，用额外一行判断是否截断，不会先把完整结果集读入 Node 进程。
+- 响应 JSON 受 `MCP_MAX_RESULT_BYTES` 限制；超限会返回错误，不输出可能被误认为完整数据的部分结果。
 - 可通过 `DATABASE_URLS` 配置多个命名数据库。每次工具调用选择一个目标库，不支持把不同 PostgreSQL 实例直接作为同一 SQL 的跨库 JOIN。
 - `create_function` 可直接创建任意 Schema 下的新函数；仅允许 `CREATE FUNCTION`，拒绝 `CREATE OR REPLACE`，同名时由 PostgreSQL 报错且不会覆盖。
 - `create_pkg_bill_function` 保留为兼容别名，行为与 `create_function` 相同。
@@ -43,6 +44,7 @@ DATABASE_URL = "postgresql://ai_reader:replace_me@127.0.0.1:5432/taxon"
 # DATABASE_URLS = '{"orders":"postgresql://ai_reader:replace_me@127.0.0.1:5432/orders","users":"postgresql://ai_reader:replace_me@127.0.0.1:5432/users"}'
 MCP_STATEMENT_TIMEOUT_MS = "10000"
 MCP_MAX_RESULT_ROWS = "100"
+MCP_MAX_RESULT_BYTES = "1048576"
 MCP_APPROVAL_DIR = "/Users/solot/.local/share/postgres-safe-mcp/approvals"
 ```
 
