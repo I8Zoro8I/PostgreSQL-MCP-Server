@@ -9,6 +9,7 @@ export const FUNCTION_DEFINITION_SQL = `
   JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname = $1
     AND p.proname = $2
+    AND p.prokind IN ('f', 'w')
   ORDER BY pg_get_function_identity_arguments(p.oid)
 `;
 

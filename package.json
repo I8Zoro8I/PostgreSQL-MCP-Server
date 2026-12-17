@@ -1,12 +1,11 @@
 {
   "name": "postgres-readonly-mcp",
-  "version": "1.0.8",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "提供只读访问和本机显式写操作审批的 PostgreSQL MCP Server。",
+  "description": "提供项目自动选库、对象搜索和只读查询的 PostgreSQL MCP Server。",
   "scripts": {
     "start": "node src/server.js",
-    "approve-write": "node src/approve-write.js",
     "test": "node --test"
   },
   "engines": {

@@ -8,20 +8,19 @@ const execFile = promisify(execFileCallback);
 
 test("从任意工作目录启动时仍读取项目根目录 .env", async () => {
   const configPath = path.resolve("src/config.js");
-  const { DATABASE_URL, DATABASE_URLS, MCP_APPROVAL_DIR, ...env } = process.env;
   const { stdout } = await execFile(
     process.execPath,
     [
       "--input-type=module",
       "--eval",
-      `import { config } from ${JSON.stringify(configPath)}; console.log(config.approvalDir);`
+      `import { config } from ${JSON.stringify(configPath)}; console.log(config.projectRoot);`
     ],
-    { cwd: "/", env }
+    { cwd: "/" }
   );
 
   assert.equal(
     stdout.trim(),
-    path.resolve("src/data/approvals")
+    path.resolve(".")
   );
 });
 
@@ -68,27 +67,24 @@ test("DATABASE_URLS 支持多个命名数据库", async () => {
   assert.deepEqual(JSON.parse(stdout), JSON.parse(databaseUrls));
 });
 
-test("写操作审批工具默认关闭且可显式开启", async () => {
+test("项目配置解析后统一匹配项目名的大小写与分隔符", async () => {
   const configPath = path.resolve("src/config.js");
   const args = [
     "--input-type=module",
     "--eval",
-    `import { config } from ${JSON.stringify(configPath)}; console.log(config.writeApprovalEnabled);`
+    `import { config } from ${JSON.stringify(configPath)}; console.log(JSON.stringify([config.projectName, config.projectDatabases]));`
   ];
 
-  const { stdout: defaultStdout } = await execFile(
+  const { stdout } = await execFile(
     process.execPath,
     args,
-    { cwd: "/", env: { ...process.env, MCP_WRITE_APPROVAL_ENABLED: "" } }
+    { cwd: "/", env: {
+      ...process.env,
+      MCP_PROJECT_NAME: "GoFishing_Merchant",
+      MCP_PROJECT_DATABASES: '{"GoFishing_Merchant":"gofishing"}'
+    } }
   );
-  assert.equal(defaultStdout.trim(), "false");
-
-  const { stdout: enabledStdout } = await execFile(
-    process.execPath,
-    args,
-    { cwd: "/", env: { ...process.env, MCP_WRITE_APPROVAL_ENABLED: "true" } }
-  );
-  assert.equal(enabledStdout.trim(), "true");
+  assert.deepEqual(JSON.parse(stdout), ["GoFishing_Merchant", {"gofishing-merchant": "gofishing"}]);
 });
 
 test("响应字节上限支持默认值和显式配置", async () => {

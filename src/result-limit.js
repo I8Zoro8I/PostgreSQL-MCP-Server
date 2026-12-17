@@ -1,5 +1,6 @@
-export function formatQueryResult({ command, rows, truncated, maxBytes }) {
+export function formatQueryResult({ command, rows, truncated, maxBytes, database }) {
   const payload = {
+    database,
     command,
     rowCount: rows.length,
     returnedRows: rows.length,

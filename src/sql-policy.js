@@ -1,26 +1,4 @@
 const READ_ONLY_PREFIXES = new Set(["SELECT", "VALUES", "SHOW", "EXPLAIN"]);
-const MUTATING_PREFIXES = new Set([
-  "INSERT",
-  "UPDATE",
-  "DELETE",
-  "MERGE",
-  "CREATE",
-  "ALTER",
-  "DROP",
-  "TRUNCATE",
-  "GRANT",
-  "REVOKE",
-  "COMMENT",
-  "VACUUM",
-  "ANALYZE",
-  "REINDEX",
-  "CLUSTER",
-  "CALL",
-  "DO",
-  "COPY",
-  "LOCK"
-]);
-
 export function normalizeSql(sql) {
   if (typeof sql !== "string") {
     throw new Error("SQL 必须是字符串。");
@@ -51,29 +29,6 @@ export function assertReadOnlySql(sql) {
   }
   if (keyword === "EXPLAIN" && /\bANALYZE\b/i.test(normalized)) {
     throw new Error("不允许 EXPLAIN ANALYZE，因为它会实际执行查询。");
-  }
-
-  return normalized;
-}
-
-export function assertMutationSql(sql) {
-  const normalized = normalizeSql(sql);
-  const keyword = firstKeyword(normalized);
-
-  if (!MUTATING_PREFIXES.has(keyword)) {
-    throw new Error("审批请求必须包含一条会修改数据库的 SQL 语句。");
-  }
-  return normalized;
-}
-
-export function assertCreateFunctionSql(sql) {
-  const normalized = normalizeSql(sql);
-
-  if (/^CREATE\s+OR\s+REPLACE\b/i.test(normalized)) {
-    throw new Error("create_function 不允许 CREATE OR REPLACE，禁止覆盖已有函数。");
-  }
-  if (!/^CREATE\s+FUNCTION\b/i.test(normalized)) {
-    throw new Error("create_function 仅允许 CREATE FUNCTION 语句。");
   }
 
   return normalized;
