@@ -90,13 +90,15 @@ $$;
 
 ### 让以后新建的表也能读取
 
-`ALTER DEFAULT PRIVILEGES` 只影响指定对象创建者以后创建的对象。上面的写法作用于执行 SQL 的当前角色。若实际建表使用 `app_owner`，还需由该角色或具备相应权限的管理员执行以下语句，并替换实际角色名及 Schema。
+`ALTER DEFAULT PRIVILEGES` 只影响指定角色以后创建的对象。上面的写法作用于执行 SQL 的当前角色。若实际建表使用 `app_owner`，需要为 `app_owner` 单独配置。以下语句应由 `app_owner`、有权管理其默认权限的角色成员或超级用户执行，并替换实际角色名及 Schema。
 
 ```sql
 -- 每个实际建表角色、每个业务 Schema 分别配置。
 ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA public
     GRANT SELECT ON TABLES TO ai_reader;
 ```
+
+创建对象时，PostgreSQL 使用当时实际创建角色的默认权限，角色成员关系不会自动带入其他角色的默认权限。例如，迁移账号是 `app_owner` 的成员，但直接以迁移账号建表时，仍需配置迁移账号的默认权限；迁移过程中先执行 `SET ROLE app_owner` 再建表时，才使用 `app_owner` 的默认权限。
 
 默认权限不会补授已有表。新增 Schema 后，需要补授该 Schema 的 `USAGE`、已有表的 `SELECT`，并为相应建表角色配置默认权限。
 
