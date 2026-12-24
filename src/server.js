@@ -90,15 +90,15 @@ function createServer() {
       description: "按名称或数据库注释搜索 Schema、表、视图、物化视图、字段和函数。对象名不确定时先用此工具定位；只读目录元数据。",
       annotations: {readOnlyHint: true, destructiveHint: false, idempotentHint: true},
       inputSchema: z.object({
-        keyword: z.string().trim().min(1).max(200).describe("名称片段或业务关键词，按字面匹配且不区分大小写。"),
+        keyword: z.string().trim().max(200).default("").describe("可选的名称片段或业务关键词，按字面匹配且不区分大小写。留空时搜索全部对象。"),
         schema: z.string().trim().min(1).max(63).optional(),
         type: z.enum(objectTypes).optional(),
-        limit: z.number().int().min(1).max(100).default(20),
+        limit: z.number().int().min(1).default(20).describe("最多返回条数，超过 100 时按 100 处理。"),
         ...routingSchema
       })
     },
     async ({keyword, schema, type, limit, ...routing}) => {
-      const maxRows = Math.min(limit, config.maxResultRows);
+      const maxRows = Math.min(limit, 100, config.maxResultRows);
       const query = getObjectSearchQuery({
         keyword,
         schema,

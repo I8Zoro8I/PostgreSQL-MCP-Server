@@ -8,7 +8,8 @@ test("stdio 只发布只读工具，即使设置旧的写审批开关", async ()
     {id: 1, method: "initialize", params: {protocolVersion: "2025-11-25", capabilities: {}, clientInfo: {name: "test", version: "1"}}},
     {method: "notifications/initialized"},
     {id: 2, method: "tools/list"},
-    {id: 3, method: "tools/call", params: {name: "list_schemas", arguments: {project: "unknown"}}}
+    {id: 3, method: "tools/call", params: {name: "list_schemas", arguments: {project: "unknown"}}},
+    {id: 4, method: "tools/call", params: {name: "search_objects", arguments: {keyword: " ", limit: 101, project: "unknown"}}}
   ];
   const stdout = await new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [fileURLToPath(new URL("../src/server.js", import.meta.url))], {
@@ -25,6 +26,9 @@ test("stdio 只发布只读工具，即使设置旧的写审批开关", async ()
   assert.deepEqual(tools.map(({name}) => name).sort(), [
     "describe_function", "describe_table", "explain_query", "list_schemas", "list_tables", "query_readonly", "search_objects"
   ]);
+  const searchObjects = tools.find(({name}) => name === "search_objects");
+  assert.ok(!searchObjects.inputSchema.required?.includes("keyword"));
+  assert.ok(searchObjects.inputSchema.properties.limit.maximum > 100);
   for (const tool of tools) {
     assert.equal(tool.annotations.readOnlyHint, true);
     assert.equal(tool.annotations.destructiveHint, false);
@@ -33,4 +37,7 @@ test("stdio 只发布只读工具，即使设置旧的写审批开关", async ()
   const unknownProject = messages.find((message) => message.id === 3).result;
   assert.ok(unknownProject.isError);
   assert.match(unknownProject.content[0].text, /可用数据库：gofishing, tide/);
+  const normalizedSearch = messages.find((message) => message.id === 4).result;
+  assert.ok(normalizedSearch.isError);
+  assert.match(normalizedSearch.content[0].text, /可用数据库：gofishing, tide/);
 });

@@ -39,7 +39,7 @@ Codex 从任务或工作区识别项目名，通过工具的 `project` 参数传
 
 | 工具 | 用途 |
 | --- | --- |
-| `search_objects` | 按名称片段或数据库注释搜索 Schema、表、视图、物化视图、字段和函数。可按 `schema`、`type` 缩小范围，默认 20 条，名称完全匹配优先。 |
+| `search_objects` | 按名称片段或数据库注释搜索 Schema、表、视图、物化视图、字段和函数。可按 `schema`、`type` 缩小范围，默认 20 条，最多返回 100 条，名称完全匹配优先。`keyword` 可省略或留空以搜索全部对象。 |
 | `list_schemas`、`list_tables` | 列出 Schema，或查看指定 Schema 的表和视图。 |
 | `describe_table`、`describe_function` | 查看字段结构和注释，或读取函数定义和重载签名。 |
 | `query_readonly` | 读取业务数据或统计；建议使用参数化 SQL，并对大表指定 `WHERE` 和 `LIMIT`。 |
