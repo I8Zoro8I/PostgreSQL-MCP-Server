@@ -24,6 +24,11 @@ export function assertReadOnlySql(sql) {
     );
   }
 
+  // 会话信号函数可通过 SELECT 调用，不能仅依赖只读事务拦截。
+  if (/\bpg_(?:cancel|terminate)_backend\b/i.test(normalized)) {
+    throw new Error("只读工具不允许取消查询或终止数据库会话。");
+  }
+
   if (keyword === "SELECT" && /\b(?:INTO|FOR\s+(?:UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE))\b/i.test(normalized)) {
     throw new Error("不允许使用 SELECT INTO 或带行锁的 SELECT 语句。");
   }

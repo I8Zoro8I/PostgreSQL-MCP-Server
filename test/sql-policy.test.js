@@ -31,3 +31,10 @@ test("只读工具拒绝 CREATE FUNCTION", () => {
     /仅允许 SELECT/
   );
 });
+
+
+test("拒绝通过 SELECT 或 VALUES 调用会话管理函数", () => {
+  for (const sql of ["SELECT pg_cancel_backend(123)", 'SELECT pg_catalog."pg_terminate_backend"(123)', "VALUES (pg_cancel_backend(123))"]) {
+    assert.throws(() => assertReadOnlySql(sql), /取消查询或终止数据库会话/);
+  }
+});

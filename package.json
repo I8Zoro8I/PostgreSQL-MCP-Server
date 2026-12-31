@@ -1,6 +1,6 @@
 {
   "name": "postgres-readonly-mcp",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "description": "提供项目自动选库、对象搜索和只读查询的 PostgreSQL MCP Server。",

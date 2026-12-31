@@ -9,7 +9,11 @@ test("stdio 只发布只读工具，即使设置旧的写审批开关", async ()
     {method: "notifications/initialized"},
     {id: 2, method: "tools/list"},
     {id: 3, method: "tools/call", params: {name: "list_schemas", arguments: {project: "unknown"}}},
-    {id: 4, method: "tools/call", params: {name: "search_objects", arguments: {keyword: " ", limit: 101, project: "unknown"}}}
+    {id: 4, method: "tools/call", params: {name: "search_objects", arguments: {keyword: " ", limit: 101, project: "unknown"}}},
+    {id: 5, method: "tools/call", params: {name: "inspect_dependencies", arguments: {type: "function", name: "login", project: "unknown"}}},
+    {id: 6, method: "tools/call", params: {name: "search_function_source", arguments: {includes: [], project: "unknown"}}},
+    {id: 7, method: "tools/call", params: {name: "find_tables_by_columns", arguments: {includes: ["id"], limit: 101, project: "unknown"}}},
+    {id: 8, method: "tools/call", params: {name: "inspect_dependencies", arguments: {type: "function", name: "login", argumentTypes: "", project: "unknown"}}}
   ];
   const stdout = await new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [fileURLToPath(new URL("../src/server.js", import.meta.url))], {
@@ -24,7 +28,7 @@ test("stdio 只发布只读工具，即使设置旧的写审批开关", async ()
   assert.match(instructions, /从当前项目上下文提取项目名/);
   const tools = messages.find((message) => message.id === 2).result.tools;
   assert.deepEqual(tools.map(({name}) => name).sort(), [
-    "describe_function", "describe_table", "explain_query", "list_schemas", "list_tables", "query_readonly", "search_objects"
+    "describe_function", "describe_table", "explain_query", "find_tables_by_columns", "inspect_dependencies", "list_active_queries", "list_schemas", "list_tables", "query_readonly", "search_function_source", "search_objects"
   ]);
   const searchObjects = tools.find(({name}) => name === "search_objects");
   assert.ok(!searchObjects.inputSchema.required?.includes("keyword"));
@@ -34,6 +38,12 @@ test("stdio 只发布只读工具，即使设置旧的写审批开关", async ()
     assert.equal(tool.annotations.destructiveHint, false);
     assert.ok(!tool.inputSchema.required?.includes("database"));
   }
+  for (const id of [5, 6, 7]) {
+    const message = messages.find((message) => message.id === id);
+    assert.ok(message.error || message.result?.isError);
+    assert.doesNotMatch(JSON.stringify(message), /可用数据库/);
+  }
+  assert.match(JSON.stringify(messages.find((message) => message.id === 8)), /可用数据库/);
   const unknownProject = messages.find((message) => message.id === 3).result;
   assert.ok(unknownProject.isError);
   assert.match(unknownProject.content[0].text, /可用数据库：gofishing, tide/);

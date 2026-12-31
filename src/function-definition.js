@@ -1,3 +1,4 @@
+// 查询函数完整定义，并支持按参数类型定位重载。
 export const FUNCTION_DEFINITION_SQL = `
   SELECT
     n.nspname AS schema_name,
@@ -10,12 +11,13 @@ export const FUNCTION_DEFINITION_SQL = `
   WHERE n.nspname = $1
     AND p.proname = $2
     AND p.prokind IN ('f', 'w')
+    AND ($3::text IS NULL OR p.oid = to_regprocedure(format('%I.%I(%s)', $1::text, $2::text, $3::text)))
   ORDER BY pg_get_function_identity_arguments(p.oid)
 `;
 
-export function getFunctionDefinitionQuery(schema, functionName) {
+export function getFunctionDefinitionQuery(schema, functionName, argumentTypes = null) {
   return {
     sql: FUNCTION_DEFINITION_SQL,
-    params: [schema, functionName]
+    params: [schema, functionName, argumentTypes]
   };
 }
